@@ -5,7 +5,7 @@ from bpy.props import StringProperty, BoolProperty, IntProperty, FloatProperty
 class USLOP_OT_select_directory(Operator):
     """Select a directory containing UAsset files"""
     bl_idname = "uslop.select_uasset_directory"
-    bl_label = "Select UAsset Directory"
+    bl_label = "Load UAssets"
     bl_options = {'REGISTER'}
 
     directory: StringProperty(

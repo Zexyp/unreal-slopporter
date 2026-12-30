@@ -147,7 +147,7 @@ class USLOP_OT_import(Operator):
             model = next(m for m in self._data["models"] if m.name == item.name)
             for l in model.lods:
                 l.unpack()
-            loader.load_model_lods(context, model.name, model.lods)
+            loader.load_model(context, model)
 
         return {'FINISHED'}
 

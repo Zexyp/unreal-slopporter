@@ -216,201 +216,256 @@ def assemble_assets(assets: dict[str, list[UAssetInfo]], verify: bool = False):
     }
 
     def clean_header(title: str, fill: str = "=", width: int = 80) -> str:
-        inner_width = width - 4  # space for '# ' and ' #'
+        inner_width = width - 4
         border = f"# {fill * inner_width} #"
         middle = f"# {title.center(inner_width)} #"
         return f"\n{border}\n{middle}\n{border}\n"
 
-    meshes_by_package_export: dict[str, dict[int, Mesh]] = {}
-    textures_by_package_export: dict[str, dict[int, Texture]] = {}
-    materials_by_package_export: dict[str, dict[int, Material]] = {}
-    material_instances_by_package_export: dict[str, dict[int, Material]] = {}
-    
-    if verify: print(clean_header("Meshes"))
+    def _assemble_meshes() -> dict[str, dict[int, Mesh]]:
+        if verify:
+            print(clean_header("Meshes"))
 
-    for mesh_asset in assets["meshes"]:
-        cbuf_header, cbuf_data_blocks = mesh_asset.extra
-        r_mesh = Mesh(
-            file=mesh_asset.file,
-            name=mesh_asset.obj.name,
-            compressed_data=CompressedDataPointer(
-                blocks=cbuf_data_blocks,
-                raw_size=cbuf_header.total_raw_size,
-                method=cbuf_header.method,
-            ),
-        )
-        meshes_by_package_export.setdefault(mesh_asset.package_name, {})[mesh_asset.export_index] = r_mesh
-        result["meshes"].append(r_mesh)
+        meshes_by_pkg: dict[str, dict[int, Mesh]] = {}
 
-        if verify and _DECOMPRESS_VERIFY:
-            with open(mesh_asset.file, "rb") as f:
-                uasset_bytes = f.read()
-            verify_compressed_buffer(cbuf_header, cbuf_data_blocks)
-            decompressed = decompress_compressed_buffer(uasset_bytes, cbuf_header.method, cbuf_header.total_raw_size, cbuf_data_blocks)
-            mesh, _ = parse_mesh_description(decompressed)
-            verify_mesh_description(mesh_asset.obj, mesh)
+        for mesh_asset in assets["meshes"]:
+            cbuf_header, cbuf_data_blocks = mesh_asset.extra
+            r_mesh = Mesh(
+                file=mesh_asset.file,
+                name=mesh_asset.obj.name,
+                compressed_data=CompressedDataPointer(
+                    blocks=cbuf_data_blocks,
+                    raw_size=cbuf_header.total_raw_size,
+                    method=cbuf_header.method,
+                ),
+            )
+            meshes_by_pkg.setdefault(mesh_asset.package_name, {})[mesh_asset.export_index] = r_mesh
+            result["meshes"].append(r_mesh)
 
-    if verify: print(clean_header("Textures"))
+            if verify and _DECOMPRESS_VERIFY:
+                with open(mesh_asset.file, "rb") as f:
+                    uasset_bytes = f.read()
+                verify_compressed_buffer(cbuf_header, cbuf_data_blocks)
+                decompressed = decompress_compressed_buffer(
+                    uasset_bytes, cbuf_header.method, cbuf_header.total_raw_size, cbuf_data_blocks
+                )
+                mesh, _ = parse_mesh_description(decompressed)
+                verify_mesh_description(mesh_asset.obj, mesh)
 
-    for tex_asset in assets["textures"]:
-        cbuf_header, cbuf_data_blocks = tex_asset.extra
-        r_texture = Texture(
-            file=tex_asset.file,
-            name=tex_asset.obj.name,
-            compressed_data=CompressedDataPointer(
-                blocks=cbuf_data_blocks,
-                raw_size=cbuf_header.total_raw_size,
-                method=cbuf_header.method,
-            ),
-        )
-        textures_by_package_export.setdefault(tex_asset.package_name, {})[tex_asset.export_index] = r_texture
-        result["textures"].append(r_texture)
-        
-        if verify and _DECOMPRESS_VERIFY:
-            with open(tex_asset.file, "rb") as f:
-                uasset_bytes = f.read()
-            verify_compressed_buffer(cbuf_header, cbuf_data_blocks)
-            decompressed = decompress_compressed_buffer(uasset_bytes, cbuf_header.method, cbuf_header.total_raw_size, cbuf_data_blocks)
-            verify_texture(tex_asset.obj, decompressed)
+        return meshes_by_pkg
 
-    if verify: print(clean_header("Materials"))
+    def _assemble_textures() -> dict[str, dict[int, Texture]]:
+        if verify:
+            print(clean_header("Textures"))
 
-    assets_by_path: dict[str, dict[int, MaterialExpression]] = {}
-    for node_wrapper in assets["material_nodes"]:
-        expr = node_wrapper.extra
-        assets_by_path.setdefault(expr.package_path, {})[expr.export_index] = expr
+        textures_by_pkg: dict[str, dict[int, Texture]] = {}
 
-    material_links = link_all_materials(assets_by_path)
+        for tex_asset in assets["textures"]:
+            cbuf_header, cbuf_data_blocks = tex_asset.extra
+            r_texture = Texture(
+                file=tex_asset.file,
+                name=tex_asset.obj.name,
+                compressed_data=CompressedDataPointer(
+                    blocks=cbuf_data_blocks,
+                    raw_size=cbuf_header.total_raw_size,
+                    method=cbuf_header.method,
+                ),
+            )
+            textures_by_pkg.setdefault(tex_asset.package_name, {})[tex_asset.export_index] = r_texture
+            result["textures"].append(r_texture)
 
-    parent_by_name = {
-        inst.obj.name: inst.obj.properties["Parent"]["value"]["object_name"]
-        for inst in assets["material_instances"]
-    }
+            if verify and _DECOMPRESS_VERIFY:
+                with open(tex_asset.file, "rb") as f:
+                    uasset_bytes = f.read()
+                verify_compressed_buffer(cbuf_header, cbuf_data_blocks)
+                decompressed = decompress_compressed_buffer(
+                    uasset_bytes, cbuf_header.method, cbuf_header.total_raw_size, cbuf_data_blocks
+                )
+                verify_texture(tex_asset.obj, decompressed)
 
-    def find_root_material(inst_name: str) -> str:
-        visited: set[str] = set()
-        curr = inst_name
-        while curr in parent_by_name and curr not in visited:
-            visited.add(curr)
-            curr = parent_by_name[curr]
-        return curr
+        return textures_by_pkg
 
-    material_instances_by_root: dict[str, list] = defaultdict(list)
-    for mat_inst in assets["material_instances"]:
-        result["material_instances"].append(MaterialInstance(
+    def _build_material_instance(
+        mat_inst: UAssetInfo, textures_by_pkg: dict[str, dict[int, Texture]]
+    ) -> MaterialInstance:
+        r_mat_inst = MaterialInstance(
             file=mat_inst.file,
             name=mat_inst.obj.name,
-        ))
-
-        root_name = find_root_material(mat_inst.obj.name)
-        material_instances_by_root[root_name].append(mat_inst)
-
-    for mat in assets["materials"]:
-        r_material = Material(
-            file=mat.file,
-            name=mat.obj.name,
-            instances=[],
+            scalars={},
+            vectors={},
+            textures={},
+            overrides={},
         )
 
-        mat_obj = mat.obj
+        inst_props = mat_inst.obj.properties
+        texture_mapping = mat_inst.extra
+
+        if "BasePropertyOverrides" in inst_props:
+            overrides = inst_props["BasePropertyOverrides"]["fields"]
+            for k, v in overrides.items():
+                val = v["value_name"] if isinstance(v, dict) and "value_name" in v else v
+                r_mat_inst.overrides[k] = val
+
+        if "ScalarParameterValues" in inst_props:
+            for f in inst_props["ScalarParameterValues"]["value"]:
+                p = f["fields"]
+                key = p["ParameterInfo"]["fields"]["Name"]
+                r_mat_inst.scalars[key] = p["ParameterValue"]
+
+        if "VectorParameterValues" in inst_props:
+            for f in inst_props["VectorParameterValues"]["value"]:
+                p = f["fields"]
+                key = p["ParameterInfo"]["fields"]["Name"]
+                vec = p["ParameterValue"]["fields"]
+                r_mat_inst.vectors[key] = (vec["R"], vec["G"], vec["B"], vec["A"])
+
+        if "TextureParameterValues" in inst_props:
+            for f in inst_props["TextureParameterValues"]["value"]:
+                p = f["fields"]
+                key = p["ParameterInfo"]["fields"]["Name"]
+                texture_package = texture_mapping[key]
+
+                if texture_package.startswith("/Engine"):
+                    continue
+
+                package_exports = textures_by_pkg.get(texture_package)
+                if not package_exports:
+                    log_warning(f"Missing texture package {texture_package!r} for param {key!r} on {mat_inst.obj.name}")
+                    continue
+
+                assert len(package_exports) == 1
+                r_mat_inst.textures[key] = next(iter(package_exports.values()))
+
         if verify:
-            verify_material(mat_obj)
+            verify_material_instance_constant(mat_inst.obj)
 
-        editor_only_ref = mat_obj.properties.get("EditorOnlyData")
-        if editor_only_ref is None:
-            continue
+        return r_mat_inst
 
-        root = assets_by_path[mat.package_name][editor_only_ref["value"]]
-        for mat_inst in material_instances_by_root[mat_obj.name]:            
-            r_material_instance = MaterialInstance(
-                file=mat_inst.file,
-                name=mat_inst.obj.name,
-                scalars={},
-                vectors={},
-                textures={},
-                overrides={},
+    def _assemble_materials(textures_by_pkg: dict[str, dict[int, Texture]]):
+        if verify:
+            print(clean_header("Materials"))
+
+        assets_by_path: dict[str, dict[int, MaterialExpression]] = {}
+        for node_wrapper in assets["material_nodes"]:
+            expr = node_wrapper.extra
+            assets_by_path.setdefault(expr.package_path, {})[expr.export_index] = expr
+
+        material_links = link_all_materials(assets_by_path)
+
+        parent_by_name = {
+            inst.obj.name: inst.obj.properties["Parent"]["value"]["object_name"]
+            for inst in assets["material_instances"]
+        }
+
+        def find_root_material(inst_name: str) -> str:
+            visited: set[str] = set()
+            curr = inst_name
+            while curr in parent_by_name and curr not in visited:
+                visited.add(curr)
+                curr = parent_by_name[curr]
+            return curr
+
+        instances_by_pkg: dict[str, dict[int, MaterialInstance]] = {}
+        r_instances_by_root: dict[str, list[MaterialInstance]] = defaultdict(list)
+
+        # Build all MaterialInstances first so instances whose parent Material is outside
+        # the scanned directory are still assembled and available to Models
+        for mat_inst in assets["material_instances"]:
+            r_mat_inst = _build_material_instance(mat_inst, textures_by_pkg)
+            instances_by_pkg.setdefault(mat_inst.package_name, {})[mat_inst.export_index] = r_mat_inst
+            result["material_instances"].append(r_mat_inst)
+
+            root_name = find_root_material(mat_inst.obj.name)
+            r_instances_by_root[root_name].append(r_mat_inst)
+
+        materials_by_pkg: dict[str, dict[int, Material]] = {}
+
+        for mat in assets["materials"]:
+            mat_obj = mat.obj
+            if verify:
+                verify_material(mat_obj)
+
+            editor_only_ref = mat_obj.properties.get("EditorOnlyData")
+            if editor_only_ref is None:
+                continue
+
+            r_material = Material(
+                file=mat.file,
+                name=mat_obj.name,
+                instances=r_instances_by_root[mat_obj.name],
             )
 
-            inst_props = mat_inst.obj.properties
-            texture_mapping = mat_inst.extra
+            root = assets_by_path[mat.package_name][editor_only_ref["value"]]
 
-            if "BasePropertyOverrides" in inst_props:
-                overrides = inst_props["BasePropertyOverrides"]["fields"]
-                for k, v in overrides.items():
-                    val = v["value_name"] if isinstance(v, dict) and "value_name" in v else v
-                    r_material_instance.overrides[k] = val
-
-            if "ScalarParameterValues" in inst_props:
-                scalars = [f["fields"] for f in inst_props["ScalarParameterValues"]["value"]]
-                for i, p in enumerate(scalars):
-                    key = p['ParameterInfo']['fields']['Name']
-                    r_material_instance.scalars[key] = p['ParameterValue']
-
-            if "VectorParameterValues" in inst_props:
-                vectors = [f["fields"] for f in inst_props["VectorParameterValues"]["value"]]
-                for i, p in enumerate(vectors):
-                    key = p['ParameterInfo']['fields']['Name']
-                    vec = p["ParameterValue"]["fields"]
-                    r_material_instance.vectors[key] = (vec['R'], vec['G'], vec['B'], vec['A'])
-
-            if "TextureParameterValues" in inst_props:
-                textures = [f["fields"] for f in inst_props["TextureParameterValues"]["value"]]
-                for i, p in enumerate(textures):
-                    key = p['ParameterInfo']['fields']['Name']
-                    texture_package = texture_mapping[key]
-
-                    if texture_package.startswith("/Engine"): # handle builtin bs
-                        r_material_instance.textures[key] = texture_package
-                        continue
-
-                    package_exports = textures_by_package_export[texture_package]
-                    assert len(package_exports) == 1
-                    r_material_instance.textures[key] = next(v for k, v in package_exports.items())
-            
-            material_instances_by_package_export.setdefault(mat.package_name, {})[mat.export_index] = r_material_instance
-            r_material.instances.append(r_material_instance)
-            result["material_instances"].append(r_material_instance)
+            materials_by_pkg.setdefault(mat.package_name, {})[mat.export_index] = r_material
+            result["materials"].append(r_material)
 
             if verify:
-                verify_material_instance_constant(mat_inst.obj)
+                verify_material_tree(root, material_links)
 
-        materials_by_package_export.setdefault(mat_inst.package_name, {})[mat_inst.export_index] = r_material
-        result["materials"].append(r_material)
+        for _ in material_links:
+            result["material_links"].append(MaterialNodeLink(file=None, name=None))
 
-        if verify:
-            verify_material_tree(root, material_links)
+        return materials_by_pkg, instances_by_pkg
     
-    for l in material_links:
-        result["material_links"].append(MaterialNodeLink(
-            file=None,
-            name=None,
-        ))
-
-    if verify: print(clean_header("Models"))
-
-    for model in assets["models"]:
-        (lods, material_mapping) = model.extra
-        r_model = Model(
-            file=model.file,
-            name=model.obj.name,
-            lods=[]
-        )
-        # lods
-        if any(l["static_mesh_description_bulk_data"] is None for l in lods):
-            log_warning("static mesh is unusable")
-        else:
-            # FIXME: assumes meshes are in the same file
-            package_exports = meshes_by_package_export.get(model.package_name)
-            for l in lods:
-                r_model.lods.append(package_exports[l["static_mesh_description_bulk_data"]])
-
-        # FIXME: mats
-        print("fuck it")
-
-        result["models"].append(r_model)
-        
+    def _assemble_models(
+        meshes_by_pkg: dict[str, dict[int, Mesh]],
+        materials_by_pkg: dict[str, dict[int, Material]],
+        instances_by_pkg: dict[str, dict[int, MaterialInstance]],
+    ):
         if verify:
-            verify_static_mesh(model.obj, lods)
-    
+            print(clean_header("Models"))
+
+        all_mat_packages: dict[str, dict[int, Material | MaterialInstance]] = {}
+        for pkg, exports in materials_by_pkg.items():
+            all_mat_packages.setdefault(pkg, {}).update(exports)
+        for pkg, exports in instances_by_pkg.items():
+            all_mat_packages.setdefault(pkg, {}).update(exports)
+
+        mat_by_name = {m.name: m for m in result["materials"]}
+        inst_by_name = {mi.name: mi for mi in result["material_instances"]}
+
+        for model in assets["models"]:
+            lods, material_mapping = model.extra
+            r_model = Model(
+                file=model.file,
+                name=model.obj.name,
+                lods=[],
+                materials={},
+            )
+
+            if any(l["static_mesh_description_bulk_data"] is None for l in lods):
+                log_warning("static mesh is unusable")
+            else:
+                package_exports = meshes_by_pkg.get(model.package_name)
+                for l in lods:
+                    r_model.lods.append(package_exports[l["static_mesh_description_bulk_data"]])
+
+            for slot_name, mat_ref in material_mapping.items():
+                if not mat_ref or (isinstance(mat_ref, str) and mat_ref.startswith("/Engine")):
+                    r_model.materials[slot_name] = None
+                    continue
+
+                if isinstance(mat_ref, str):
+                    pkg_exports = all_mat_packages.get(mat_ref)
+                    if pkg_exports:
+                        resolved = next(iter(pkg_exports.values()))
+                    else:
+                        short_name = mat_ref.rsplit("/", 1)[-1].split(".")[-1]
+                        resolved = inst_by_name.get(short_name) or mat_by_name.get(short_name)
+                    r_model.materials[slot_name] = resolved
+
+                elif isinstance(mat_ref, tuple):
+                    pkg, exp_idx = mat_ref
+                    r_model.materials[slot_name] = all_mat_packages.get(pkg, {}).get(exp_idx)
+
+            result["models"].append(r_model)
+
+            if verify:
+                verify_static_mesh(model.obj, lods)
+
+    meshes_by_pkg = _assemble_meshes()
+    textures_by_pkg = _assemble_textures()
+    materials_by_pkg, instances_by_pkg = _assemble_materials(textures_by_pkg)
+    _assemble_models(meshes_by_pkg, materials_by_pkg, instances_by_pkg)
+
     return result
-    
