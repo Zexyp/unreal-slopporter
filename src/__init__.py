@@ -38,20 +38,26 @@ log.addHandler(log_handler)
 log.setLevel(logging.DEBUG)
 
 from . import icons
-from . import operators
+from . import groups
+from . import lists
 from . import menus
+from . import operators
 
 if "bpy" in locals():
     log.debug(f"reloading")
 
     import importlib
     importlib.reload(icons)
-    importlib.reload(operators)
+    importlib.reload(groups)
+    importlib.reload(lists)
     importlib.reload(menus)
+    importlib.reload(operators)
 
 import bpy
 
 classes = (
+    *groups.classes,
+    *lists.classes,
     *operators.classes,
 )
 

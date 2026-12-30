@@ -6,6 +6,10 @@ import threading
 import bpy
 from bpy.types import Operator
 from bpy.props import StringProperty, BoolProperty
+from contextlib import redirect_stdout, nullcontext
+
+from ..groups import UseModelItem
+from .. import loader
 
 log = logging.getLogger(__name__)
 
@@ -17,7 +21,11 @@ class USLOP_OT_import(Operator):
     directory: StringProperty(subtype='DIR_PATH', options={'HIDDEN'})
     verify_log: BoolProperty(default=False)
 
+    selection: bpy.props.CollectionProperty(type=UseModelItem)
+    selection_index: bpy.props.IntProperty()
+
     _state: dict = None
+    _data: dict = None
     _cancel: threading.Event = None
 
     def invoke(self, context, event):
@@ -34,14 +42,13 @@ class USLOP_OT_import(Operator):
         self._state = state
         self._cancel = cancel
 
-        threading.Thread(target=self._worker, args=(self.directory, state, cancel), daemon=True).start()
-        bpy.app.timers.register(lambda: self._on_complete_check(state, cancel), first_interval=0.5)
+        threading.Thread(target=self._worker, args=(self.directory, state, cancel, self.verify_log), daemon=True).start()
+        bpy.app.timers.register(lambda: USLOP_OT_import._on_complete_check(self, state, cancel), first_interval=0.5)
 
         return context.window_manager.invoke_props_dialog(self, width=350)
 
     @staticmethod
-    def _worker(directory, state, cancel):
-        from contextlib import redirect_stdout
+    def _worker(directory, state, cancel, verify_log):
         from ..uassconv.spaghetti import directory_assets, assemble_assets
         from ..console import TextEditorStream
         def name_callback(n):
@@ -50,16 +57,21 @@ class USLOP_OT_import(Operator):
     
             state["name"] = n
             state["current"] += 1
+        stream_ctx = TextEditorStream("UAssets Log", clear=True) if verify_log else nullcontext()
         try:
-            with TextEditorStream("UAssets Log", clear=True) as tes:
+            with stream_ctx as tes:
                 assets = directory_assets(directory, current_file_callback=name_callback)
 
                 state["name"] = "Finishing..."
 
-                with redirect_stdout(tes):
+                out_ctx = redirect_stdout(tes) if verify_log else nullcontext()
+                with out_ctx:
                     assets = assemble_assets(assets, verify=True)
-
-                tes.flush()
+                
+                if tes:
+                    tes.flush()
+                
+                state["data"] = assets
             log.debug("load succeeded")
         except Exception as e:
             msg = f"{type(e).__name__}: {str(e)}"
@@ -69,7 +81,7 @@ class USLOP_OT_import(Operator):
         state["done"] = True
 
     @staticmethod
-    def _on_complete_check(state, cancel):
+    def _on_complete_check(op, state, cancel):
         if cancel.is_set():
             return None
         if not state["done"]:
@@ -88,6 +100,14 @@ class USLOP_OT_import(Operator):
                     self.layout.label(text=line)
 
         bpy.context.window_manager.popup_menu(draw_done, title=title, icon=icon)
+
+        op.selection.clear()
+        for mod in state["data"]["models"]:
+            item = op.selection.add()
+            item.name = str(mod.name)
+            item.checked = mod.name.startswith("SM")
+        
+        op._data = state["data"]
         return None
 
     def draw(self, context):
@@ -111,10 +131,22 @@ class USLOP_OT_import(Operator):
             return
         
         self.layout.label(text=f"Loaded {cur} UAssets")
+        
+        if self._data:
+            self.layout.template_list("USLOP_UL_models", "", self, "selection", self, "selection_index")
 
     def execute(self, context):
         if self._state and not self._state["done"]:
             return context.window_manager.invoke_props_dialog(self, width=350)
+        if not self._state or self._state["fail"] or not self._data:
+            return {'CANCELLED'}
+        
+        for item in self.selection:
+            if not item.checked:
+                continue
+            model = next(m for m in self._data["models"] if m.name == item.name)
+            loader.load_model_lods(context, model.name, model.lods)
+
         return {'FINISHED'}
 
     def cancel(self, context):

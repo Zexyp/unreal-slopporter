@@ -4,7 +4,7 @@ from typing import Sequence
 from .. import read_name, read_string, read_per_platform_float
 from . import skip_prop_header
 
-def static_mesh_prop_source_models(uasset_bytes: bytes | memoryview, start: int, size: int, names: Sequence[str]) -> list[tuple[int, int]]:
+def static_mesh_prop_source_models(uasset_bytes: bytes | memoryview, start: int, size: int, names: Sequence[str]) -> list:
     buf = memoryview(uasset_bytes)[start : start + size]
     if len(buf) < 4:
         raise ValueError(f"Truncated SourceModels payload: {len(buf)} bytes")

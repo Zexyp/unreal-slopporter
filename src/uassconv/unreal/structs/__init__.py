@@ -1,6 +1,7 @@
 import ctypes
 import pprint
 from collections.abc import Sequence
+import codecs
 
 """start slop"""
 class CtypesPrettyPrinter(pprint.PrettyPrinter):
@@ -56,22 +57,22 @@ def cpprint(obj, **kwargs):
 
 
 def read_string(mv: bytes | memoryview, offset: int) -> tuple[str, int]:
-    # read
     (length,) = struct.unpack_from("<i", mv, offset)
     offset += 4
 
     if length == 0:
         return "", offset
-    
+
     if length > 0: # utf 8
-        raw = bytes(mv[offset : offset + length - 1])
-        return raw.decode("utf-8", errors="replace"), offset + length
+        end = offset + length
+        text, _ = codecs.utf_8_decode(mv[offset : end - 1], "replace", True)
+        return text, end
 
     # utf 16
     byte_len = (-length) * 2
-    raw = bytes(mv[offset : offset + byte_len - 2])
-    offset += byte_len
-    return raw.decode("utf-16-le", errors="replace"), offset
+    end = offset + byte_len
+    text, _ = codecs.utf_16_le_decode(mv[offset : end - 2], "replace", True)
+    return text, end
 
 
 def read_name(buf: bytes | memoryview, offset: int, names: Sequence[str] | None = None) -> tuple[str | None, int]:
@@ -131,13 +132,14 @@ def read_name_map(uasset_bytes: bytes | memoryview) -> list[str]:
     # now aligned at NameCount (int32) and NameOffset (int32)
     name_count, name_offset = struct.unpack_from("<ii", buf, pos)
 
-    names: list[str] = []
+    # preallocate
+    names: list[str] = [""] * name_count
     cur = name_offset
-    for _ in range(name_count):
+    hash_skip = 4 if legacy_ver <= -7 else 0
+    for i in range(name_count):
         name, cur = read_string(buf, cur)
-        names.append(name)
-        if legacy_ver <= -7:
-            cur += 4
+        names[i] = name
+        cur += hash_skip
 
     return names
 

@@ -11,7 +11,7 @@ def _fmt_pkg_ref(prop: int | dict | None) -> str:
             return f"export={val['export_index']} ({name})"
         return str(val)
     if not isinstance(val, int) or val == 0:
-        return "None"
+        return "<none>"
     if val > 0:
         return f"export={val - 1}"
     return f"import={-val - 1}"
@@ -115,7 +115,7 @@ def verify_static_mesh(obj, lods: list[dict]) -> None:
     print(f"\n=== LODs (count={len(lods)}) ===")
     for i, lod in enumerate(lods):
         exp_id = lod["static_mesh_description_bulk_data"]
-        ref = f"export={exp_id}" if exp_id is not None else "None"
+        ref = f"export={exp_id}" if exp_id is not None else "<none>"
         screen = lod["screen_size"]
         src_file = lod["source_import_filename"] or "<none>"
         print(f"  {f'LOD[{i}]':<28} | {ref:<12} | screen={screen}, file={src_file!r}")
