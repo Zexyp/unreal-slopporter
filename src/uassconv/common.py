@@ -62,7 +62,7 @@ class Mesh(CompressedAssetInfo):
                     cont.attributes[k] = v.channels
                 cont.elements = container.elements
                 el_contos.append(cont)
-            self.elements[element_key] = el_contos
+            self.elements[element_type_key] = el_contos
 
 @dataclass
 class Texture(CompressedAssetInfo):

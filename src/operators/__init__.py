@@ -45,7 +45,7 @@ class USLOP_OT_import(Operator):
         threading.Thread(target=self._worker, args=(self.directory, state, cancel, self.verify_log), daemon=True).start()
         bpy.app.timers.register(lambda: USLOP_OT_import._on_complete_check(self, state, cancel), first_interval=0.5)
 
-        return context.window_manager.invoke_props_dialog(self, width=350)
+        return context.window_manager.invoke_props_dialog(self, width=480)
 
     @staticmethod
     def _worker(directory, state, cancel, verify_log):
@@ -66,7 +66,7 @@ class USLOP_OT_import(Operator):
 
                 out_ctx = redirect_stdout(tes) if verify_log else nullcontext()
                 with out_ctx:
-                    assets = assemble_assets(assets, verify=True)
+                    assets = assemble_assets(assets, verify=verify_log)
                 
                 if tes:
                     tes.flush()
@@ -137,7 +137,7 @@ class USLOP_OT_import(Operator):
 
     def execute(self, context):
         if self._state and not self._state["done"]:
-            return context.window_manager.invoke_props_dialog(self, width=350)
+            return context.window_manager.invoke_props_dialog(self, width=480)
         if not self._state or self._state["fail"] or not self._data:
             return {'CANCELLED'}
         
@@ -145,6 +145,8 @@ class USLOP_OT_import(Operator):
             if not item.checked:
                 continue
             model = next(m for m in self._data["models"] if m.name == item.name)
+            for l in model.lods:
+                l.unpack()
             loader.load_model_lods(context, model.name, model.lods)
 
         return {'FINISHED'}
