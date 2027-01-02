@@ -3,10 +3,12 @@ import logging
 import glob
 import time
 import threading
+from contextlib import redirect_stdout, nullcontext
+import traceback
+
 import bpy
 from bpy.types import Operator
 from bpy.props import StringProperty, BoolProperty
-from contextlib import redirect_stdout, nullcontext
 
 from ..groups import UseModelItem
 from .. import loader
@@ -76,7 +78,7 @@ class USLOP_OT_import(Operator):
         except Exception as e:
             msg = f"{type(e).__name__}: {str(e)}"
             state["fail"] = msg
-            log.debug(f"load failed:\n{msg}")
+            log.error(f"load failed:", exc_info=e)
             
         state["done"] = True
 
@@ -88,18 +90,20 @@ class USLOP_OT_import(Operator):
             return 0.5
 
         failed = bool(state.get("fail"))
-        title = "UAssets Load Failed" if failed else "UAssets Loaded"
-        icon = 'ERROR' if failed else 'CHECKMARK'
 
         def draw_done(self, context):
             if not failed:
                 self.layout.label(text=f"Done loading {state['current']} UAssets.")
             else:
-                self.layout.label(text=f"Loading failed:")
-                for line in str(state["fail"]).splitlines():
-                    self.layout.label(text=line)
+                self.layout.label_multiline(
+                    text=f"Loading failed:\n{state["fail"]}",
+                    icon='ERROR'
+                )
 
-        bpy.context.window_manager.popup_menu(draw_done, title=title, icon=icon)
+        bpy.context.window_manager.popup_menu(draw_done, title=f"Finished - {USLOP_OT_import.bl_label}", icon='INFO')
+
+        if failed:
+            return None
 
         op.selection.clear()
         for mod in state["data"]["models"]:
@@ -131,6 +135,12 @@ class USLOP_OT_import(Operator):
             return
         
         self.layout.label(text=f"Loaded {cur} UAssets")
+
+        if self._state["fail"]:
+            self.layout.label_multiline(
+                text=f"Loading failed:\n{self._state["fail"]}",
+                icon='ERROR'
+            )
         
         if self._data:
             self.layout.template_list("USLOP_UL_models", "", self, "selection", self, "selection_index")

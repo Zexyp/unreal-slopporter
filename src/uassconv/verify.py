@@ -314,6 +314,12 @@ def verify_texture(obj, decompressed: bytes) -> None:
         print(f"  {'Compression':<20} | {comp}")
     if "SRGB" in props:
         print(f"  {'SRGB':<20} | {props['SRGB']['value']}")
+    psource = props["Source"]["fields"]
+    print("  Source")
+    if "Format" in psource:
+        print(f"  {'  Format':<20} | {_fmt_enum(psource["Format"])}")
+    if "CompressionFormat" in psource:
+        print(f"  {'  CompressionFormat':<20} | {_fmt_enum(psource["CompressionFormat"])}")
     print(f"  {'Decompressed Size':<20} | {len(decompressed)} bytes")
     print(f"  {'Magic (Hex)':<20} | {magic_hex}")
     print(f"  {'Magic (ASCII)':<20} | {magic_ascii!r}")

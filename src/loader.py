@@ -93,13 +93,26 @@ def load_material(mat_data, instance_data=None) -> bpy.types.Material:
         tex_node = nodes.new(type='ShaderNodeTexImage')
         tex_node.image = bl_img
         tex_node.label = param_name
-        tex_node.location = (-550, y_offset)
+        tex_node.location = (-850, y_offset)
         y_offset -= 300
 
         key = f"{param_name}_{tex_data.name or ''}_{tex_data.map_type or ''}".lower()
+        is_bgr = tex_data.bgr
+
+        color_out = tex_node.outputs['Color']
+        if is_bgr:
+            swizzle_sep = nodes.new(type='ShaderNodeSeparateColor')
+            swizzle_sep.location = (-580, tex_node.location.y)
+            swizzle_comb = nodes.new(type='ShaderNodeCombineColor')
+            swizzle_comb.location = (-400, tex_node.location.y)
+            links.new(tex_node.outputs['Color'], swizzle_sep.inputs['Color'])
+            links.new(swizzle_sep.outputs['Blue'], swizzle_comb.inputs['Red'])
+            links.new(swizzle_sep.outputs['Green'], swizzle_comb.inputs['Green'])
+            links.new(swizzle_sep.outputs['Red'], swizzle_comb.inputs['Blue'])
+            color_out = swizzle_comb.outputs['Color']
 
         if any(k in key for k in ("albedo", "basecolor", "base_color", "diffuse", "color")) and "mask" not in key:
-            links.new(tex_node.outputs['Color'], bsdf.inputs['Base Color'])
+            links.new(color_out, bsdf.inputs['Base Color'])
 
             # Fallback: if thin/masked/translucent and no dedicated Mask/Opacity texture has linked Alpha yet
             if is_thin_surface and not bsdf.inputs['Alpha'].is_linked:
@@ -118,32 +131,16 @@ def load_material(mat_data, instance_data=None) -> bpy.types.Material:
             norm_node = nodes.new(type='ShaderNodeNormalMap')
             norm_node.space = 'TANGENT'
 
-            if "trunk" in key:
-                # Trunk_01_Normal has Red and Blue channels swapped, and Green is already +Y
-                sep_rgb = nodes.new(type='ShaderNodeSeparateColor')
-                sep_rgb.location = (-320, tex_node.location.y)
-
-                comb_rgb = nodes.new(type='ShaderNodeCombineColor')
-                comb_rgb.location = (-160, tex_node.location.y)
-
-                norm_node.location = (0, tex_node.location.y)
-
-                links.new(tex_node.outputs['Color'], sep_rgb.inputs['Color'])
-                links.new(sep_rgb.outputs['Blue'], comb_rgb.inputs['Red'])
-                links.new(sep_rgb.outputs['Green'], comb_rgb.inputs['Green'])
-                links.new(sep_rgb.outputs['Red'], comb_rgb.inputs['Blue'])
-                links.new(comb_rgb.outputs['Color'], norm_node.inputs['Color'])
-            else:
-                # Standard OpenGL normal map (no 1.0 - G subtraction needed)
-                norm_node.location = (-200, tex_node.location.y)
-                links.new(tex_node.outputs['Color'], norm_node.inputs['Color'])
+            # Standard OpenGL normal map (no 1.0 - G subtraction needed)
+            norm_node.location = (-200, tex_node.location.y)
+            links.new(color_out, norm_node.inputs['Color'])
 
             links.new(norm_node.outputs['Normal'], bsdf.inputs['Normal'])
 
         elif any(k in key for k in ("orm", "arm", "mra", "mro", "rma", "orh")):
             sep_node = nodes.new(type='ShaderNodeSeparateColor')
             sep_node.location = (-200, tex_node.location.y)
-            links.new(tex_node.outputs['Color'], sep_node.inputs['Color'])
+            links.new(color_out, sep_node.inputs['Color'])
 
             if any(k in key for k in ("mra", "mro")):
                 links.new(sep_node.outputs['Red'], bsdf.inputs['Metallic'])
@@ -162,7 +159,7 @@ def load_material(mat_data, instance_data=None) -> bpy.types.Material:
             if is_thin_surface:
                 sep_node = nodes.new(type='ShaderNodeSeparateColor')
                 sep_node.location = (-320, tex_node.location.y)
-                links.new(tex_node.outputs['Color'], sep_node.inputs['Color'])
+                links.new(color_out, sep_node.inputs['Color'])
 
                 for existing_link in list(bsdf.inputs['Alpha'].links):
                     links.remove(existing_link)
@@ -181,20 +178,20 @@ def load_material(mat_data, instance_data=None) -> bpy.types.Material:
                     links.new(sep_node.outputs['Blue'], bsdf.inputs['Subsurface Weight'])
 
         elif "roughness" in key:
-            links.new(tex_node.outputs['Color'], bsdf.inputs['Roughness'])
+            links.new(color_out, bsdf.inputs['Roughness'])
 
         elif any(k in key for k in ("metallic", "metalness")):
-            links.new(tex_node.outputs['Color'], bsdf.inputs['Metallic'])
+            links.new(color_out, bsdf.inputs['Metallic'])
 
         elif any(k in key for k in ("subsurface", "translucency", "sss")):
             bsdf.inputs['Thin Wall'].default_value = True
             bl_mat.thickness_mode = 'SLAB'
             for existing_link in list(bsdf.inputs['Subsurface Weight'].links):
                 links.remove(existing_link)
-            links.new(tex_node.outputs['Color'], bsdf.inputs['Subsurface Weight'])
+            links.new(color_out, bsdf.inputs['Subsurface Weight'])
 
         elif "emissive" in key:
-            links.new(tex_node.outputs['Color'], bsdf.inputs['Emission Color'])
+            links.new(color_out, bsdf.inputs['Emission Color'])
             bsdf.inputs['Emission Strength'].default_value = 1.0
 
         elif any(k in key for k in ("opacity", "alpha")):
@@ -207,10 +204,10 @@ def load_material(mat_data, instance_data=None) -> bpy.types.Material:
                     gt_node.operation = 'GREATER_THAN'
                     gt_node.inputs[1].default_value = clip_value
                     gt_node.location = (-200, tex_node.location.y)
-                    links.new(tex_node.outputs['Color'], gt_node.inputs[0])
+                    links.new(color_out, gt_node.inputs[0])
                     links.new(gt_node.outputs['Value'], bsdf.inputs['Alpha'])
                 else:
-                    links.new(tex_node.outputs['Color'], bsdf.inputs['Alpha'])
+                    links.new(color_out, bsdf.inputs['Alpha'])
 
     # 2. Apply Scalar Overrides
     for param_name, val in scalars.items():
@@ -236,6 +233,7 @@ def load_material(mat_data, instance_data=None) -> bpy.types.Material:
             bsdf.inputs['Emission Color'].default_value = rgba
 
     return bl_mat
+
 
 
 def load_mesh(

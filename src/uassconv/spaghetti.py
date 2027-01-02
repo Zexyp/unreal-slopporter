@@ -203,6 +203,11 @@ def directory_assets(directory, current_file_callback: Callable[[str], None] = N
     return assets
 
 def assemble_assets(assets: dict[str, list[UAssetInfo]], verify: bool = False):
+    def fmt_enum(v):
+        if v is None:
+            return None
+        return v.split("::", 1)[1]
+
     _DECOMPRESS_VERIFY = True
 
     result = {
@@ -260,7 +265,17 @@ def assemble_assets(assets: dict[str, list[UAssetInfo]], verify: bool = False):
         textures_by_pkg: dict[str, dict[int, Texture]] = {}
 
         for tex_asset in assets["textures"]:
-            cbuf_header, cbuf_data_blocks = tex_asset.extra
+            (cbuf_header, cbuf_data_blocks) = tex_asset.extra
+            #assert tex_asset.properties["bFlipGreenChannel"]["value"] == False
+
+            format = fmt_enum(tex_asset.obj.properties["Source"]["fields"]["Format"]["value_name"])
+            compression_format = fmt_enum(tex_asset.obj.properties["Source"]["fields"].get("CompressionFormat", {}).get("value_name")) or "TSCF_None"
+
+            is_bgr = (
+                format.endswith("TSF_BGRA8")
+                and compression_format.endswith(("TSCF_PNG", "TSCF_None"))
+            )
+
             r_texture = Texture(
                 file=tex_asset.file,
                 name=tex_asset.obj.name,
@@ -269,6 +284,10 @@ def assemble_assets(assets: dict[str, list[UAssetInfo]], verify: bool = False):
                     raw_size=cbuf_header.total_raw_size,
                     method=cbuf_header.method,
                 ),
+                map_type=classify_texture_type(tex_asset.obj.properties),
+                format=format,
+                compression_format=compression_format,
+                bgr=is_bgr,
             )
             textures_by_pkg.setdefault(tex_asset.package_name, {})[tex_asset.export_index] = r_texture
             result["textures"].append(r_texture)
@@ -302,7 +321,7 @@ def assemble_assets(assets: dict[str, list[UAssetInfo]], verify: bool = False):
         if "BasePropertyOverrides" in inst_props:
             overrides = inst_props["BasePropertyOverrides"]["fields"]
             for k, v in overrides.items():
-                val = v["value_name"] if isinstance(v, dict) and "value_name" in v else v
+                val = fmt_enum(v["value_name"]) if isinstance(v, dict) and "value_name" in v else v
                 r_mat_inst.overrides[k] = val
 
         if "ScalarParameterValues" in inst_props:

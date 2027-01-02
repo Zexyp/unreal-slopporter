@@ -67,6 +67,9 @@ class Mesh(CompressedAssetInfo):
 @dataclass
 class Texture(CompressedAssetInfo):
     map_type: str = None
+    format: str = None
+    compression_format: str = None
+    bgr: bool = False
     source = None
 
     def _on_unpacked(self, raw_bytes: bytes):
